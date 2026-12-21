@@ -492,6 +492,10 @@ private fun ChatScreen(
     onListen: () -> Unit
 ) {
     var draft by remember { mutableStateOf("") }
+    val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
+    }
     var routeMenuExpanded by remember { mutableStateOf(false) }
     var routeFingerprint by remember { mutableStateOf<String?>(null) }
     val selectedRoute = routingContacts.firstOrNull { it.fingerprint == routeFingerprint }
@@ -524,7 +528,7 @@ private fun ChatScreen(
         OutlinedButton(onClick = onSendMedia, enabled = connectionName != null, modifier = Modifier.fillMaxWidth()) {
             Text("Dosya / medya gönder (en fazla 64 MiB)")
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = messageListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(messages) { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start) {
                     Column(Modifier.widthIn(max = 300.dp).background(if (message.outgoing) Color(0xFF16452F) else MeshSurface, RoundedCornerShape(16.dp)).padding(12.dp)) {
