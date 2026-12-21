@@ -91,6 +91,7 @@ private fun MeshApp() {
     var pendingContact by remember { mutableStateOf<ContactQr.Contact?>(null) }
     var secureChannelActive by remember { mutableStateOf(false) }
     var pendingBluetoothAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingPermissionAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val messages = remember { mutableStateListOf<BluetoothChatManager.ChatMessage>() }
     val blePeerManagers = remember { mutableStateMapOf<String, BluetoothChatManager>() }
     val blePeerListeners = remember { mutableMapOf<String, BluetoothChatManager.Listener>() }
@@ -274,8 +275,10 @@ private fun MeshApp() {
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants.values.all { it }) runWhenBluetoothEnabled { manager.startDiscovery() }
-        else status = "Cihaz keşfi için Bluetooth izinleri verilmedi."
+        val action = pendingPermissionAction
+        pendingPermissionAction = null
+        if (grants.values.all { it } && action != null) runWhenBluetoothEnabled(action)
+        else status = "Bluetooth izinleri verilmedi. İzinleri Ayarlar'dan açıp yeniden dene."
     }
 
     val blePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -385,11 +388,12 @@ private fun MeshApp() {
             }, "mesh-media-send").start()
         }
     }
-    fun scanOrRequest() {
-        if (manager.hasPermissions()) runWhenBluetoothEnabled { manager.startDiscovery() }
+    fun scanOrRequest(action: () -> Unit = { manager.startDiscovery() }) {
+        if (manager.hasPermissions()) runWhenBluetoothEnabled(action)
         else {
             val requested = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
                 else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+            pendingPermissionAction = action
             permissionLauncher.launch(requested)
         }
     }
@@ -416,14 +420,14 @@ private fun MeshApp() {
                             if (sent != true) status = "Mesaj gönderilemedi: Bluetooth bağlantısı ve karşı tarafın doğrulanmış QR kimliği gerekli."
                         },
                         onSendMedia = { if (connectionName != null && activeChatManager() != null) mediaPickerLauncher.launch(arrayOf("*/*")) else status = "Dosya göndermek için önce eşe bağlan ve QR kimliğini doğrula." },
-                        onListen = { if (manager.hasPermissions()) runWhenBluetoothEnabled { manager.startListening() } else scanOrRequest() }
+                        onListen = { scanOrRequest { manager.startListening() } }
                     )
                     1 -> DevicesScreen(
                         devices = devices,
                         scanning = scanning,
                         status = status,
                         onScan = ::scanOrRequest,
-                        onListen = { if (manager.hasPermissions()) runWhenBluetoothEnabled { manager.startListening() } else scanOrRequest() },
+                        onListen = { scanOrRequest { manager.startListening() } },
                         blePeers = blePeers,
                         bleStatus = bleStatus,
                         onBleStart = ::startBleOrRequest,
@@ -491,7 +495,7 @@ private fun ChatScreen(
     var routeMenuExpanded by remember { mutableStateOf(false) }
     var routeFingerprint by remember { mutableStateOf<String?>(null) }
     val selectedRoute = routingContacts.firstOrNull { it.fingerprint == routeFingerprint }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         Text("Mesajlar", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
         Text(if (connectionName == null) "Henüz bağlı cihaz yok. Cihazlar sekmesinden eşleştirip bağlan veya burada gelen bağlantıyı bekle." else "Doğrudan Bluetooth bağlantısı · internet gerekmez", color = MeshMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 10.dp))
         if (connectionName == null) {
