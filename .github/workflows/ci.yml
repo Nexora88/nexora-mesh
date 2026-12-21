@@ -44,7 +44,7 @@ jobs:
         with:
           accept-android-sdk-licenses: true
           packages: ''
-      - run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "system-images;android-35;google_apis;x86_64"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Build Rust mesh-core for Android ABIs
@@ -55,6 +55,14 @@ jobs:
       - name: Run Android unit tests
         working-directory: android
         run: ./gradlew testDebugUnitTest
+      - name: Run Android UI and native instrumentation tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: cd android && ./gradlew connectedDebugAndroidTest
       - name: Build Android APK
         working-directory: android
         run: ./gradlew assembleDebug
