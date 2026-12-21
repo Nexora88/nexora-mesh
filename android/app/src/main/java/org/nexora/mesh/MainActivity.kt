@@ -576,7 +576,8 @@ private fun DevicesScreen(
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
         Text("Cihaz keşfi", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text("Arama yalnızca sen başlattığında yapılır. Bilinmeyen cihazı seçmek Android sistem eşleştirmesini başlatır; tanımadığın kişiyi eşleştirme.", color = MeshMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+        Text("Arama yalnızca sen başlattığında yapılır. Bilinmeyen cihazı seçmek Android sistem eşleştirmesini başlatır; tanımadığın kişiyi eşleştirme.", color = MeshMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+        InfoCard("İki Android telefonu bağlama", "Telefon A: Bağlantı bekle. Telefon B: Yakındaki cihazları ara, A'yı eşleştir ve bağlan. Ardından iki telefonda da Güvenlik sekmesinden diğer telefonun QR kodunu tara; parmak izlerini karşılaştırıp kişiyi kaydet. Mesaj yazmak için şifreli kanalın etkinleşmesini bekle.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(onClick = onScan, modifier = Modifier.weight(1f), enabled = !scanning) { Text(if (scanning) "Aranıyor…" else "Yakındaki cihazları ara") }
             OutlinedButton(onClick = onListen, modifier = Modifier.weight(1f)) { Text("Bağlantı bekle") }
@@ -602,7 +603,7 @@ private fun DevicesScreen(
         if (nativeFeaturesEnabled) {
             HorizontalDivider(color = Color(0xFF1B3029), modifier = Modifier.padding(vertical = 8.dp))
             Text("Ortak BLE GATT", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("BLE keşif/bağlantı taşıması. Bu ekran henüz sohbet metnini BLE zarfına bağlamaz.", color = MeshMuted, fontSize = 12.sp)
+            Text("BLE GATT, Android Bluetooth Classic ile aynı QR-güvenli sohbet protokolüne bağlanır. Gerçek cihazlarda bağlantı, teslimat ve arka plan davranışı henüz doğrulanmalıdır.", color = MeshMuted, fontSize = 12.sp)
             Button(onClick = onBleStart, modifier = Modifier.fillMaxWidth()) { Text("BLE taşımasını başlat") }
             Text(bleStatus, color = MeshGreen, fontSize = 12.sp)
             Row(
@@ -634,7 +635,7 @@ private fun DevicesScreen(
                     }
                 }
             }
-            Text("Bluetooth Classic sohbeti ve BLE GATT taşıması şu anda ayrı prototiplerdir. BLE paketleri Rust zarf doğrulamasına aktarılabilir; uygulama düzeyinde mesaj, QR kimlik doğrulaması ve E2EE henüz BLE üzerinden tamamlanmamıştır.", color = MeshMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
+            Text("Android Bluetooth Classic ve BLE GATT aynı QR-güvenli mesaj protokolünü kullanır. BLE üzerinden gerçek iki cihaz testi, bağlantı kopması/yeniden bağlanma ve arka plan kısıtları hâlâ yayın öncesi doğrulama gerektirir.", color = MeshMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
         } else {
             InfoCard(
                 "Bluetooth Classic test derlemesi",
