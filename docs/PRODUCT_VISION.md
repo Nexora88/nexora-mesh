@@ -1,54 +1,76 @@
-# Nexora Mesh — product vision
+# Nexora Mesh — product vision and verified implementation boundary
 
 ## Mission
 
-Build a recognizable, dependable messenger for everyday nearby communication and for teams working through disrupted connectivity: wildfire response, earthquakes, floods, and mountain search-and-rescue. It should feel like a modern messenger, not merely a command-line radio utility, while making its offline limitations obvious.
+Build a dependable messenger for everyday nearby communication and teams working through disrupted connectivity. It should feel like a modern messenger while making offline limits, delivery state and privacy controls clear.
 
-This is a long-term product direction, not a claim that the current prototype is ready for emergency use.
+Nexora Mesh is experimental. It must not be presented as a dependable emergency communications service until independent security review and real-world field validation are complete.
 
 ## Platforms
 
-- Android: first implementation target.
-- Apple iOS: native SwiftUI interface starter exists in `ios/NexoraMeshApp.swift`; a complete Xcode project and transport are still pending.
-- Shared protocol: versioned, transport-independent messages and identity rules, with conformance tests shared between implementations.
+- **Android:** primary implementation target. The native Compose app contains Bluetooth Classic RFCOMM and an experimental BLE GATT transport.
+- **iOS:** a SwiftUI app target, CoreBluetooth transport and matching experimental QR/crypto protocol code exist. QR camera scanning and physical-device interoperability remain incomplete.
+- **Web/PWA:** local interface preview only. It cannot provide the Android/iOS Bluetooth message transport and must never imply that a local draft was delivered.
+- **Shared protocol:** versioned identity, message and encrypted wire-envelope rules are being aligned across native platforms.
 
-## Discovery, identity, and trust
+## Discovery, identity and trust
 
-The product must distinguish three states: not known, discovered nearby, and explicitly trusted/paired.
+The product distinguishes unknown devices, discovered nearby devices and explicitly trusted contacts.
 
-- Devices should be undiscoverable by default where the operating system and transport allow it.
-- Discovery should be a deliberate, time-limited action controlled by the user.
-- A discovered device must not automatically become a contact.
-- Both sides should approve pairing; show a short verification code or QR fingerprint and warn on identity-key changes.
-- Only trusted contacts should appear in the normal contact list. Nearby untrusted devices belong in a separate temporary pairing view.
-- Never expose a user's full contact list or chat history over discovery.
-- Do not equate a Bluetooth name or MAC address with a cryptographic identity.
+- Discovery is user-initiated and time-limited.
+- A discovered device never becomes a trusted contact automatically.
+- Both users exchange QR identity payloads and compare fingerprints before trusting each other.
+- A Bluetooth name, MAC address or successful radio connection is not proof of identity.
+- No plaintext fallback is allowed when QR trust or the encrypted session handshake fails.
 
-## Internet-free two-device link
+## First milestone: two Android devices offline
 
-First reliable milestone: two real devices establish a local link with mobile data and Wi-Fi internet access disabled, verify each other's identity, and exchange encrypted text with visible queued/sent/delivered states.
+The Android implementation currently includes:
 
-Transport work should evaluate Bluetooth Low Energy for discovery/control and Wi-Fi Direct or other platform-supported local links for higher-throughput sessions. iOS and Android have different radio APIs and policy limits; the implementation must use compatible cross-platform behavior rather than assuming Android-only APIs exist on Apple devices.
+- Bluetooth Classic RFCOMM discovery, system pairing, connect and listen flows.
+- An experimental BLE GATT path with bounded fragmentation/reassembly.
+- QR identity import/export, a device-keystore-protected identity, and a challenge/response handshake.
+- Encrypted text frames, a persistent outgoing queue, bounded retries, duplicate suppression and encrypted application delivery acknowledgements.
 
-## Range extension
+These are implementation features, not proof of field reliability. A successful Bluetooth connection is not the same as a verified identity or a delivered message. The two-device flow still requires repeatable physical Android testing with Wi-Fi internet and mobile data disabled, across supported Android versions and device vendors.
 
-Range must not be advertised as unlimited. A direct radio link is constrained by hardware, terrain, interference, antenna placement, and battery. Improve reach in stages:
+## Delivery states
 
-1. Reliable direct links and honest signal/link status.
-2. Store-and-forward for offline messages.
-3. Explicitly opted-in relay devices, with hop limits, message expiry, deduplication, battery safeguards, and abuse controls.
-4. Field testing across terrain and adverse conditions before publishing any range claims.
+The interface must distinguish:
 
-Mesh relaying increases the number of possible paths, not guaranteed range or delivery. A relay must not gain access to plaintext message contents.
+1. **Waiting / queued:** the encrypted message is stored locally but no recipient acknowledgement has arrived.
+2. **Sent:** the transport accepted the outgoing frame. This alone does not prove recipient delivery.
+3. **Delivered:** a valid, authenticated application-level acknowledgement for the message ID was received.
+4. **Read:** only show this after a separate authenticated read receipt is implemented. Do not infer it from delivery.
 
-## Emergency-use safeguards
+Current Android delivery acknowledgement is experimental and does not provide exactly-once guarantees. Read receipts are not yet implemented.
 
-- Make it clear when no peer is connected and when a message has not been delivered.
-- Do not imply that an SOS was received unless an acknowledgement actually arrived.
-- Preserve local battery and radio controls; do not keep scanning indefinitely by default.
-- Support concise emergency messages and optional location sharing only with explicit permission and clear recipient scope.
-- Provide field-test documentation and fail-safe limitations before claiming suitability for rescue or public-safety operations.
+## Android ↔ iPhone
 
-## Current implementation boundary
+The iOS source contains an experimental counterpart to the Android QR and encrypted message flow over CoreBluetooth. Simulator builds and protocol tests do not prove that real Android and iPhone devices can discover, pair, exchange messages, reconnect or behave correctly in the background. Physical interoperability is a release gate.
 
-The Android app is a local UI prototype, the iOS file is a UI starter, and the Rust crate currently provides bounded frame encoding/decoding only. Real radio discovery, device pairing, encryption, device-to-device delivery, voice/video calls, and mesh relaying remain unimplemented.
+## Mesh and range extension
+
+A direct radio link is constrained by device hardware, terrain, interference, operating-system policy and battery. Range must never be advertised as unlimited.
+
+1. Prove reliable direct two-device messaging.
+2. Prove persistent delivery states and reconnect behavior.
+3. Validate explicit opt-in store-and-forward on three physical devices.
+4. Add group messaging only after multi-peer identity, routing and delivery semantics are reliable.
+5. Measure range and battery impact in repeatable field tests before publishing claims.
+
+Relay devices must only store opaque encrypted envelopes, obey expiry/hop limits, deduplicate safely and respect user opt-in. A relay must not gain access to plaintext message contents.
+
+## Product experience after transport reliability
+
+Chats, media, notifications, contacts, privacy settings and backup should be built on the same stable identity and delivery layer. Voice notes and calls come later, after transport throughput, congestion, interruption and media integrity are measured. Do not market unfinished features as available.
+
+## Current release gates
+
+- Android launch, navigation, scrolling, keyboard/insets and permission flows on real devices.
+- Two Android devices exchanging QR-verified encrypted text with internet and mobile data disabled.
+- Distinct queued, transport-sent, delivered and (later) read states verified against actual protocol events.
+- Android ↔ iPhone physical-device message round trip.
+- Three-device relay, TTL expiry, duplicate suppression, reconnect and background/battery tests.
+- Independent cryptographic review and documented limitations.
+- Web preview clearly marked as local-only and never represented as a working offline messenger.

@@ -6,6 +6,9 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main, feature/whatsapp-grade-ux]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +29,9 @@ jobs:
   # Android SDK terms require explicit review and opt-in by an authorized owner.
   # Until then, skip rather than report a misleading failed build.
   android:
-    if: ${{ vars.ANDROID_SDK_LICENSES_ACCEPTED == 'true' }}
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && vars.ANDROID_SDK_LICENSES_ACCEPTED == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +48,7 @@ jobs:
         with:
           accept-android-sdk-licenses: true
           packages: ''
-      - run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "system-images;android-35;google_apis;x86_64"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Build Rust mesh-core for Android ABIs
@@ -54,6 +59,20 @@ jobs:
       - name: Run Android unit tests
         working-directory: android
         run: ./gradlew testDebugUnitTest
+      - name: Run Android UI and native instrumentation tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          emulator-boot-timeout: 600
+          disable-linux-hw-accel: true
+          cores: 2
+          ram-size: 2048
+          script: cd android && ./gradlew connectedDebugAndroidTest
       - name: Build Android APK
         working-directory: android
         run: ./gradlew assembleDebug
@@ -76,7 +95,7 @@ jobs:
         run: python -m unittest discover -s tools/tests -p 'test_*.py' -v
 
   ios-native:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

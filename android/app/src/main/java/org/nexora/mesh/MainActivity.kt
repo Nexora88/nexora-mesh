@@ -32,6 +32,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
 import android.graphics.Bitmap
@@ -49,7 +50,8 @@ import com.google.zxing.integration.android.IntentIntegrator
 
 private val MeshBackground = Color(0xFF07110F)
 private val MeshSurface = Color(0xFF10201C)
-private val MeshGreen = Color(0xFF65F2AD)
+private val MeshGreen = Color(0xFF25C8FF)
+private val MeshViolet = Color(0xFF7548E8)
 private val MeshMuted = Color(0xFF91A69D)
 private const val BLE_HOP_KEY_EPOCH = 1L
 
@@ -89,6 +91,7 @@ private fun MeshApp() {
     var pendingContact by remember { mutableStateOf<ContactQr.Contact?>(null) }
     var secureChannelActive by remember { mutableStateOf(false) }
     var pendingBluetoothAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingPermissionAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val messages = remember { mutableStateListOf<BluetoothChatManager.ChatMessage>() }
     val blePeerManagers = remember { mutableStateMapOf<String, BluetoothChatManager>() }
     val blePeerListeners = remember { mutableMapOf<String, BluetoothChatManager.Listener>() }
@@ -272,8 +275,10 @@ private fun MeshApp() {
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants.values.all { it }) runWhenBluetoothEnabled { manager.startDiscovery() }
-        else status = "Cihaz keşfi için Bluetooth izinleri verilmedi."
+        val action = pendingPermissionAction
+        pendingPermissionAction = null
+        if (grants.values.all { it } && action != null) runWhenBluetoothEnabled(action)
+        else status = "Bluetooth izinleri verilmedi. İzinleri Ayarlar'dan açıp yeniden dene."
     }
 
     val blePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -383,11 +388,12 @@ private fun MeshApp() {
             }, "mesh-media-send").start()
         }
     }
-    fun scanOrRequest() {
-        if (manager.hasPermissions()) runWhenBluetoothEnabled { manager.startDiscovery() }
+    fun scanOrRequest(action: () -> Unit = { manager.startDiscovery() }) {
+        if (manager.hasPermissions()) runWhenBluetoothEnabled(action)
         else {
             val requested = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
                 else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+            pendingPermissionAction = action
             permissionLauncher.launch(requested)
         }
     }
@@ -414,14 +420,14 @@ private fun MeshApp() {
                             if (sent != true) status = "Mesaj gönderilemedi: Bluetooth bağlantısı ve karşı tarafın doğrulanmış QR kimliği gerekli."
                         },
                         onSendMedia = { if (connectionName != null && activeChatManager() != null) mediaPickerLauncher.launch(arrayOf("*/*")) else status = "Dosya göndermek için önce eşe bağlan ve QR kimliğini doğrula." },
-                        onListen = { if (manager.hasPermissions()) manager.startListening() else scanOrRequest() }
+                        onListen = { scanOrRequest { manager.startListening() } }
                     )
                     1 -> DevicesScreen(
                         devices = devices,
                         scanning = scanning,
                         status = status,
                         onScan = ::scanOrRequest,
-                        onListen = { if (manager.hasPermissions()) runWhenBluetoothEnabled { manager.startListening() } else scanOrRequest() },
+                        onListen = { scanOrRequest { manager.startListening() } },
                         blePeers = blePeers,
                         bleStatus = bleStatus,
                         onBleStart = ::startBleOrRequest,
@@ -459,8 +465,8 @@ private fun MeshApp() {
 private fun Header(connectionName: String?) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).background(MeshGreen, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.NearMe, null, tint = Color(0xFF062017))
+            Box(Modifier.size(42.dp).background(Brush.linearGradient(listOf(MeshViolet, MeshGreen)), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Text("N", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -486,10 +492,14 @@ private fun ChatScreen(
     onListen: () -> Unit
 ) {
     var draft by remember { mutableStateOf("") }
+    val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
+    }
     var routeMenuExpanded by remember { mutableStateOf(false) }
     var routeFingerprint by remember { mutableStateOf<String?>(null) }
     val selectedRoute = routingContacts.firstOrNull { it.fingerprint == routeFingerprint }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         Text("Mesajlar", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
         Text(if (connectionName == null) "Henüz bağlı cihaz yok. Cihazlar sekmesinden eşleştirip bağlan veya burada gelen bağlantıyı bekle." else "Doğrudan Bluetooth bağlantısı · internet gerekmez", color = MeshMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 10.dp))
         if (connectionName == null) {
@@ -518,7 +528,7 @@ private fun ChatScreen(
         OutlinedButton(onClick = onSendMedia, enabled = connectionName != null, modifier = Modifier.fillMaxWidth()) {
             Text("Dosya / medya gönder (en fazla 64 MiB)")
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = messageListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(messages) { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start) {
                     Column(Modifier.widthIn(max = 300.dp).background(if (message.outgoing) Color(0xFF16452F) else MeshSurface, RoundedCornerShape(16.dp)).padding(12.dp)) {
@@ -564,95 +574,77 @@ private fun DevicesScreen(
     onRelayOptInChanged: (Boolean) -> Unit,
     onDevice: (BluetoothChatManager.Peer) -> Unit
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Text("Cihaz keşfi", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-            Text("Yakındaki telefonları ara, eşleştir ve bağlantı durumunu buradan takip et. Arama yalnızca sen başlattığında yapılır.",
-                color = MeshMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+        Text("Cihaz keşfi", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("Arama yalnızca sen başlattığında yapılır. Bilinmeyen cihazı seçmek Android sistem eşleştirmesini başlatır; tanımadığın kişiyi eşleştirme.", color = MeshMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+        InfoCard("İki Android telefonu bağlama", "Telefon A: Bağlantı bekle. Telefon B: Yakındaki cihazları ara, A'yı eşleştir ve bağlan. Ardından iki telefonda da Güvenlik sekmesinden diğer telefonun QR kodunu tara; parmak izlerini karşılaştırıp kişiyi kaydet. Mesaj yazmak için şifreli kanalın etkinleşmesini bekle.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onScan, modifier = Modifier.weight(1f), enabled = !scanning) { Text(if (scanning) "Aranıyor…" else "Yakındaki cihazları ara") }
+            OutlinedButton(onClick = onListen, modifier = Modifier.weight(1f)) { Text("Bağlantı bekle") }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onScan, modifier = Modifier.weight(1f), enabled = !scanning) {
-                    Text(if (scanning) "Aranıyor…" else "Cihazları ara")
-                }
-                OutlinedButton(onClick = onListen, modifier = Modifier.weight(1f)) { Text("Bağlantı bekle") }
-            }
-        }
-        item { InfoCard("Bluetooth Classic durumu", status.ifBlank { "Henüz işlem yapılmadı." }) }
-        item { Text("Eşleştirilebilir cihazlar (\${devices.size})", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
-        if (devices.isEmpty()) {
-            item {
-                InfoCard(if (scanning) "Cihazlar aranıyor" else "Henüz cihaz bulunmadı",
-                    if (scanning) "Telefonun Bluetooth taraması sürüyor. Diğer telefonu görünür ve yakında tut."
-                    else "Önce Bluetooth'u aç, ardından “Cihazları ara” düğmesine dokun. Diğer telefonun Bluetooth'u da açık olmalı.")
-            }
-        } else {
-            items(devices, key = { it.address }) { peer ->
-                Row(Modifier.fillMaxWidth().background(MeshSurface, RoundedCornerShape(16.dp)).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
+        Text(status, color = MeshGreen, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            devices.forEach { peer ->
+                Row(Modifier.fillMaxWidth().background(MeshSurface, RoundedCornerShape(16.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(42.dp).background(Color(0xFF1C4535), CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Devices, null, tint = MeshGreen)
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(peer.name, color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text(peer.address, color = MeshMuted, fontSize = 11.sp)
-                        Text(if (peer.bonded) "Android ile eşleştirilmiş" else "Henüz eşleştirilmemiş", color = MeshMuted, fontSize = 10.sp)
                     }
-                    Button(onClick = { onDevice(peer) }) { Text(if (peer.bonded) "Bağlan" else "Eşleştir") }
+                    Button(onClick = { onDevice(peer) }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                        Text(if (peer.bonded) "BAĞLAN" else "EŞLEŞTİR", fontSize = 10.sp)
+                    }
                 }
             }
         }
         if (nativeFeaturesEnabled) {
-            item {
-                HorizontalDivider(color = Color(0xFF1B3029), modifier = Modifier.padding(vertical = 6.dp))
-                Text("Ortak BLE GATT", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("BLE keşif ve bağlantı taşıması. Bu test sürümünde sohbet metni BLE üzerinden gönderilmez.", color = MeshMuted, fontSize = 12.sp)
-                Button(onClick = onBleStart, modifier = Modifier.fillMaxWidth()) { Text("BLE taşımasını başlat") }
-                Text(bleStatus, color = MeshGreen, fontSize = 12.sp)
-            }
-            item {
-                Row(Modifier.fillMaxWidth().background(MeshSurface, RoundedCornerShape(14.dp)).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Store-and-forward izni", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text("Yalnızca doğrulanmış Rust zarflarını cihazda saklar. Canlı çoklu atlama etkin değil. Kuyruk: $relayQueueCount",
-                            color = MeshMuted, fontSize = 11.sp)
-                    }
-                    Switch(checked = relayOptIn, onCheckedChange = onRelayOptInChanged)
+            HorizontalDivider(color = Color(0xFF1B3029), modifier = Modifier.padding(vertical = 8.dp))
+            Text("Ortak BLE GATT", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("BLE GATT, Android Bluetooth Classic ile aynı QR-güvenli sohbet protokolüne bağlanır. Gerçek cihazlarda bağlantı, teslimat ve arka plan davranışı henüz doğrulanmalıdır.", color = MeshMuted, fontSize = 12.sp)
+            Button(onClick = onBleStart, modifier = Modifier.fillMaxWidth()) { Text("BLE taşımasını başlat") }
+            Text(bleStatus, color = MeshGreen, fontSize = 12.sp)
+            Row(
+                Modifier.fillMaxWidth().background(MeshSurface, RoundedCornerShape(14.dp)).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Store-and-forward izni", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Yalnızca doğrulanmış Rust zarflarını cihazda saklar. Canlı çoklu atlama henüz etkin değil. Kuyruk: $relayQueueCount", color = MeshMuted, fontSize = 11.sp)
                 }
+                Switch(checked = relayOptIn, onCheckedChange = onRelayOptInChanged)
             }
-            item { Text("BLE cihazları (\${blePeers.size})", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-            if (blePeers.isEmpty()) {
-                item { Text("Henüz BLE cihazı bulunmadı.", color = MeshMuted, fontSize = 12.sp) }
-            } else {
-                items(blePeers, key = { it.device.address }) { peer ->
-                    Row(Modifier.fillMaxWidth().background(MeshSurface, RoundedCornerShape(14.dp)).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                blePeers.forEach { peer ->
+                    Row(
+                        Modifier.fillMaxWidth().background(MeshSurface, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(Icons.Default.Devices, null, tint = MeshGreen)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(peer.label, color = Color.White, fontWeight = FontWeight.SemiBold)
                             Text(peer.device.address, color = MeshMuted, fontSize = 10.sp)
                         }
-                        Button(onClick = { onBleConnect(peer) }) { Text("Bağlan") }
+                        Button(onClick = { onBleConnect(peer) }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                            Text("BAĞLAN", fontSize = 10.sp)
+                        }
                     }
                 }
             }
-            item { Text("Bluetooth Classic sohbeti ve BLE GATT taşıması ayrı prototiplerdir. BLE üzerinden mesaj, QR kimlik doğrulaması ve E2EE henüz tamamlanmamıştır.",
-                color = MeshMuted, fontSize = 11.sp) }
+            Text("Android Bluetooth Classic ve BLE GATT aynı QR-güvenli mesaj protokolünü kullanır. BLE üzerinden gerçek iki cihaz testi, bağlantı kopması/yeniden bağlanma ve arka plan kısıtları hâlâ yayın öncesi doğrulama gerektirir.", color = MeshMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
         } else {
-            item { InfoCard("Bluetooth Classic test derlemesi",
-                "Bu pakette doğrudan Bluetooth Classic sohbeti ve QR ile kişi doğrulama bulunur. BLE ve çoklu atlama bu test paketinde kapalıdır.") }
+            InfoCard(
+                "Bluetooth Classic test derlemesi",
+                "Bu paket doğrudan Bluetooth Classic sohbetini ve QR ile kişi doğrulamayı içerir. BLE ve çoklu atlama özellikleri bu test paketinde kapalıdır."
+            )
         }
-        item { InfoCard("Güvenli bağlantı adımı",
-            "Cihazı eşleştirdikten sonra Güvenlik sekmesinden karşılıklı QR kodlarını tarayıp parmak izlerini doğrulayın. Güvenli kanal kurulmadan mesaj gönderilemez.") }
     }
 }
+
 @Composable
 private fun SecurityScreen(
     connectionName: String?,
