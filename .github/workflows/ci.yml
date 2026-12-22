@@ -29,6 +29,8 @@ jobs:
   # Android SDK terms require explicit review and opt-in by an authorized owner.
   # Until then, skip rather than report a misleading failed build.
   android:
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && vars.ANDROID_SDK_LICENSES_ACCEPTED == 'true' }}
     runs-on: ubuntu-latest
     steps:
@@ -66,11 +68,10 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          boot-timeout: 600
+          emulator-boot-timeout: 600
+          disable-linux-hw-accel: true
           cores: 2
           ram-size: 2048
-          env:
-            ANDROID_I_WANT_MY_TCG: "yes"
           script: cd android && ./gradlew connectedDebugAndroidTest
       - name: Build Android APK
         working-directory: android
