@@ -67,6 +67,8 @@ jobs:
           boot-timeout: 600
           cores: 2
           ram-size: 2048
+          env:
+            ANDROID_I_WANT_MY_TCG: "yes"
           script: cd android && ./gradlew connectedDebugAndroidTest
       - name: Build Android APK
         working-directory: android
